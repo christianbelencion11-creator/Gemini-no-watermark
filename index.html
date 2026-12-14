@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gemini Watermark Studio — Local &amp; Ad-Free</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2L12 2Z" fill="currentColor" opacity="0.22"/>
+            <path d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2L12 2Z"/>
+          </svg>
+        </div>
+        <div>
+          <h1>Gemini Watermark Studio</h1>
+          <p class="subtitle">100% Local &bull; Zero Ads &bull; Lossless Alpha Unblending</p>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <label class="toggle-pill" title="Automatically clean and download images immediately when dropped or pasted">
+          <input type="checkbox" id="toggle-auto-save" />
+          <span class="toggle-track"></span>
+          <span class="toggle-text">Instant Auto-Save (Images)</span>
+        </label>
+
+        <div class="format-select-wrap" title="Image export format">
+          <label for="image-format-select">Export:</label>
+          <select id="image-format-select">
+            <option value="image/png" selected>PNG (Lossless)</option>
+            <option value="image/webp">WebP (95%)</option>
+            <option value="image/jpeg">JPG (95%)</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="file-protocol-banner" class="notice-banner hidden">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+      </svg>
+      <span>Running directly from <code>file://</code> — Images work immediately! For <strong>Videos</strong>, double-click <code>Start Studio.bat</code> or drag videos onto <code>Drop_File_Here_To_Clean.bat</code>.</span>
+    </div>
+
+    <!-- Unified Dropzone -->
+    <section id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Drop images, videos, or folders here, click to browse, or press Ctrl+V to paste">
+      <input id="file-input" type="file" accept="image/*,video/*" multiple class="hidden" />
+      <input id="folder-input" type="file" webkitdirectory directory multiple class="hidden" />
+      <div class="dropzone-icon">
+        <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="17 8 12 3 7 8"/>
+          <line x1="12" y1="3" x2="12" y2="15"/>
+        </svg>
+      </div>
+      <h2>Drop Gemini Images, Veo Videos, or a Folder Here</h2>
+      <p class="drop-sub">Drag multiple files or an entire folder for parallel batch cleaning, or press <kbd>Ctrl</kbd>+<kbd>V</kbd></p>
+      <div class="format-chips">
+        <span>PNG / JPG / WebP</span>
+        <span>MP4 / WebM / MOV</span>
+        <span>Parallel Batch + "no watermark" Folder</span>
+      </div>
+    </section>
+
+    <!-- Batch Queue Bar -->
+    <section id="queue-section" class="card hidden">
+      <div class="queue-header">
+        <div class="queue-title-group">
+          <h3>Batch Queue (<span id="queue-count">0</span>)</h3>
+          <span id="queue-summary" class="muted-text"></span>
+        </div>
+        <div class="queue-actions">
+          <button id="btn-add-more" type="button" class="btn btn-ghost btn-sm">+ Add Files</button>
+          <button id="btn-add-folder" type="button" class="btn btn-ghost btn-sm">+ Add Folder</button>
+          <button id="btn-clean-all" type="button" class="btn btn-primary btn-sm">Clean All (Sabay-Sabay)</button>
+          <button id="btn-download-zip" type="button" class="btn btn-secondary btn-sm hidden">Download ZIP</button>
+          <button id="btn-open-folder" type="button" class="btn btn-secondary btn-sm hidden">Open "no watermark" Folder</button>
+          <button id="btn-clear-all" type="button" class="btn btn-ghost btn-sm">Clear</button>
+        </div>
+      </div>
+      <div id="batch-progress-box" class="batch-progress hidden">
+        <div class="progress-track">
+          <div id="batch-progress-fill" class="progress-fill"></div>
+        </div>
+      </div>
+      <div id="queue-list" class="queue-list"></div>
+    </section>
+
+    <!-- Active Workspace / Inspector -->
+    <section id="workspace" class="card hidden">
+      <div class="workspace-header">
+        <div class="file-meta">
+          <span id="active-type-badge" class="type-badge">IMAGE</span>
+          <div>
+            <h3 id="active-filename" class="active-filename">filename.png</h3>
+            <p id="active-dims" class="muted-text">0 &times; 0 px</p>
+          </div>
+        </div>
+        <div id="detect-badge" class="detect-badge">Detecting...</div>
+      </div>
+
+      <!-- Preview + Zoom Inspector Grid -->
+      <div class="inspector-grid">
+        <div class="preview-panel">
+          <div class="panel-bar">
+            <span>Full Preview <small class="muted-text">(Click image to reposition box)</small></span>
+            <label class="mini-check">
+              <input type="checkbox" id="toggle-box-overlay" checked />
+              <span>Show Target Box</span>
+            </label>
+          </div>
+          <div class="canvas-stage checker">
+            <canvas id="main-canvas"></canvas>
+          </div>
+
+          <!-- Video Frame Scrubber -->
+          <div id="video-scrubber-bar" class="scrubber-bar hidden">
+            <span class="scrubber-label">Preview Frame:</span>
+            <input type="range" id="video-scrub-slider" min="0" max="100" step="1" value="35" />
+            <span id="video-scrub-time" class="scrubber-time">0.0s</span>
+          </div>
+        </div>
+
+        <div class="zoom-panel">
+          <div class="zoom-card">
+            <div class="panel-bar">
+              <span class="tag-orig">Original</span>
+              <span class="muted-text">Zoomed ROI</span>
+            </div>
+            <div class="zoom-canvas-wrap checker">
+              <canvas id="zoom-orig-canvas" width="220" height="220"></canvas>
+            </div>
+          </div>
+
+          <div class="zoom-card">
+            <div class="panel-bar">
+              <span class="tag-clean">Cleaned</span>
+              <span class="muted-text">Live Result</span>
+            </div>
+            <div class="zoom-canvas-wrap checker">
+              <canvas id="zoom-clean-canvas" width="220" height="220"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Presets -->
+      <div class="presets-bar">
+        <span class="control-label">Preset:</span>
+        <div id="preset-buttons" class="preset-buttons"></div>
+      </div>
+
+      <!-- Sliders -->
+      <div class="sliders-grid">
+        <div class="slider-box">
+          <div class="slider-head">
+            <label for="slider-gain">Strength (Gain)</label>
+            <span id="lbl-gain" class="mono">0.60x</span>
+          </div>
+          <input type="range" id="slider-gain" min="0.1" max="2.5" step="0.05" value="0.6" />
+        </div>
+
+        <div class="slider-box">
+          <div class="slider-head">
+            <label for="slider-scale">Size Scale</label>
+            <span id="lbl-scale" class="mono">1.00x</span>
+          </div>
+          <input type="range" id="slider-scale" min="0.4" max="2.2" step="0.02" value="1.0" />
+        </div>
+
+        <div class="slider-box">
+          <div class="slider-head">
+            <label for="slider-offset-x">Offset X</label>
+            <span id="lbl-offset-x" class="mono">0px</span>
+          </div>
+          <input type="range" id="slider-offset-x" min="-300" max="200" step="1" value="0" />
+        </div>
+
+        <div class="slider-box">
+          <div class="slider-head">
+            <label for="slider-offset-y">Offset Y</label>
+            <span id="lbl-offset-y" class="mono">0px</span>
+          </div>
+          <input type="range" id="slider-offset-y" min="-300" max="200" step="1" value="0" />
+        </div>
+      </div>
+
+      <p class="hint-line">Tip: Use <kbd>&larr;</kbd> <kbd>&uarr;</kbd> <kbd>&rarr;</kbd> <kbd>&darr;</kbd> to nudge 1px (<kbd>Shift</kbd> + arrows for 5px), or click anywhere on the Full Preview.</p>
+
+      <!-- Action Footer -->
+      <div class="workspace-actions">
+        <button id="btn-reset" type="button" class="btn btn-secondary">Reset to Auto</button>
+        <button id="btn-export-current" type="button" class="btn btn-primary btn-lg">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+          <span id="btn-export-label">Clean &amp; Download</span>
+        </button>
+      </div>
+
+      <!-- Video Progress -->
+      <div id="progress-box" class="progress-box hidden">
+        <div class="progress-top">
+          <span id="progress-status">Processing video frames...</span>
+          <div class="progress-right">
+            <span id="progress-pct" class="mono">0%</span>
+            <button id="btn-cancel-job" type="button" class="btn btn-ghost btn-xs">Cancel</button>
+          </div>
+        </div>
+        <div class="progress-track">
+          <div id="progress-fill" class="progress-fill"></div>
+        </div>
+      </div>
+
+      <!-- Comparison Result Area -->
+      <div id="result-box" class="result-box hidden"></div>
+    </section>
+  </main>
+
+  <script src="./masks.js"></script>
+  <script src="./zip.js"></script>
+  <script src="./engine.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
