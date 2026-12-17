@@ -20,6 +20,7 @@
 
   // DOM Elements
   const fileBanner = document.getElementById('file-protocol-banner');
+  const importErrorBanner = document.getElementById('import-error-banner');
   const dropzone = document.getElementById('dropzone');
   const fileInput = document.getElementById('file-input');
   const folderInput = document.getElementById('folder-input');
@@ -93,6 +94,8 @@
 
   async function detectServerCapabilities() {
     if (window.location.protocol === 'file:') return;
+    const host = window.location.hostname;
+    if (host !== '127.0.0.1' && host !== 'localhost') return;
     try {
       const res = await fetch('/api/info');
       if (res.ok) {
@@ -379,7 +382,7 @@
 
   function isSupportedMedia(file) {
     if (file.type.startsWith('image/') || file.type.startsWith('video/')) return true;
-    return /\.(png|jpe?g|webp|bmp|mp4|mov|webm|mkv)$/i.test(file.name);
+    return /\.(png|jpe?g|jfif|webp|bmp|avif|gif|mp4|mov|webm|mkv)$/i.test(file.name);
   }
 
   function inferKind(file) {
@@ -387,14 +390,37 @@
     return 'image';
   }
 
+  function showImportNotice(msg) {
+    if (!importErrorBanner) return;
+    if (!msg) {
+      importErrorBanner.classList.add('hidden');
+      importErrorBanner.textContent = '';
+      return;
+    }
+    importErrorBanner.textContent = msg;
+    importErrorBanner.classList.remove('hidden');
+  }
+
   // ── Queue & Ingestion ──
   async function ingestFiles(fileList) {
-    const valid = [...fileList].filter(
+    showImportNotice('');
+    const allFiles = [...fileList];
+    const valid = allFiles.filter(
       (f) => isSupportedMedia(f) && !/ no watermark\.[^.]+$/i.test(f.name)
     );
-    if (!valid.length) return;
+    if (!valid.length) {
+      if (allFiles.length) {
+        showImportNotice('Unsupported file or already cleaned ("no watermark"). Supported: PNG, JPG, WebP, MP4, MOV, WebM.');
+      }
+      return;
+    }
 
-    await ensureEngines();
+    try {
+      await ensureEngines();
+    } catch (err) {
+      showImportNotice(`Failed to initialize cleaner engine: ${err?.message || err}`);
+      return;
+    }
 
     const newItems = valid.map((file) => {
       const kind = inferKind(file);
@@ -894,6 +920,12 @@
 
   // ── Event Bindings ──
   dropzone.addEventListener('click', () => fileInput.click());
+  dropzone.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      fileInput.click();
+    }
+  });
   btnAddMore.addEventListener('click', () => fileInput.click());
   btnAddFolder.addEventListener('click', () => folderInput.click());
 
@@ -903,6 +935,21 @@
   });
   dropzone.addEventListener('dragleave', () => dropzone.classList.remove('drag-over'));
   dropzone.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dropzone.classList.remove('drag-over');
+    const files = await collectDroppedFiles(e.dataTransfer);
+    if (files.length) ingestFiles(files);
+  });
+
+  // Allow dropping files anywhere on the page
+  document.addEventListener('dragover', (e) => {
+    if (e.dataTransfer?.types?.includes('Files')) {
+      e.preventDefault();
+    }
+  });
+  document.addEventListener('drop', async (e) => {
+    if (!e.dataTransfer?.files?.length && !e.dataTransfer?.items?.length) return;
     e.preventDefault();
     dropzone.classList.remove('drag-over');
     const files = await collectDroppedFiles(e.dataTransfer);

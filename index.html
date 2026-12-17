@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Gemini Watermark Remover</title>
   <meta name="description" content="Remove Gemini & Veo watermarks from images and videos. 100% in your browser, free, no uploads." />
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./styles.css?v=20261218" />
 </head>
 <body>
   <header class="topbar">
@@ -43,9 +43,12 @@
       <span>Opened as a local file — images work. For <strong>videos</strong>, run <code>Start Studio.bat</code>.</span>
     </div>
 
+    <div id="import-error-banner" class="notice-banner hidden"></div>
+
+    <input id="file-input" type="file" accept="image/*,video/*" multiple class="hidden" />
+    <input id="folder-input" type="file" webkitdirectory directory multiple class="hidden" />
+
     <section id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Drop files here or click to browse">
-      <input id="file-input" type="file" accept="image/*,video/*" multiple class="hidden" />
-      <input id="folder-input" type="file" webkitdirectory directory multiple class="hidden" />
       <div class="dropzone-icon">
         <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
@@ -180,8 +183,8 @@
 
   <footer class="site-footer">Made by Christian Belencion</footer>
 
-  <script src="./masks.js"></script>
-  <script src="./engine.js"></script>
-  <script src="./app.js"></script>
+  <script src="./masks.js?v=20261218"></script>
+  <script src="./engine.js?v=20261218"></script>
+  <script src="./app.js?v=20261218"></script>
 </body>
 </html>
