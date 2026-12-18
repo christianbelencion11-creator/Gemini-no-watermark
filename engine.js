@@ -217,7 +217,7 @@
     return template;
   }
 
-  function evaluateCandidateMatch(imageData, width, height, bgImg, box, stepOverride = null) {
+  function evaluateCandidateMatch(imageData, width, height, bgImg, box) {
     const { x, y, size } = box;
     if (x < 0 || y < 0 || x + size > width || y + size > height || size <= 0) {
       return { score: -1, variance: 0 };
@@ -229,7 +229,7 @@
     let sumG = 0, sumGA = 0, sumG2 = 0, sumGA2 = 0, sumGGA = 0;
     let n = 0, nGrad = 0;
 
-    const step = stepOverride || (size > 80 ? 2 : 1);
+    const step = size > 80 ? 2 : 1;
 
     for (let r = 0; r < size; r += step) {
       const imgRow = y + r;
@@ -332,90 +332,6 @@
     return { score: Math.max(0, fusedScore), variance: varL };
   }
 
-  function searchCornerGrid(imageData, width, height, bgImg, baseSize, scalePyramid) {
-    const minDim = Math.min(width, height);
-    const searchSpan = Math.round(minDim * 0.42);
-    const startXBase = Math.max(0, width - searchSpan);
-    const startYBase = Math.max(0, height - searchSpan);
-    const gridStep = Math.max(6, Math.round(baseSize * 0.16));
-    const evalStep = baseSize >= 48 ? 3 : 2;
-    const peaks = [];
-
-    for (const scale of scalePyramid) {
-      const s = Math.max(16, Math.min(Math.round(baseSize * scale), minDim - 8));
-      const maxX = width - s;
-      const maxY = height - s;
-      for (let y = startYBase; y <= maxY; y += gridStep) {
-        for (let x = startXBase; x <= maxX; x += gridStep) {
-          const { score } = evaluateCandidateMatch(imageData, width, height, bgImg, { x, y, size: s }, evalStep);
-          if (score > 0.15) {
-            peaks.push({ x, y, size: s, score });
-          }
-        }
-      }
-    }
-
-    peaks.sort((a, b) => b.score - a.score);
-    // Keep top 4 spatially distinct peaks
-    const top = [];
-    for (const p of peaks) {
-      if (top.every((t) => Math.abs(t.x - p.x) > gridStep || Math.abs(t.y - p.y) > gridStep)) {
-        top.push(p);
-        if (top.length >= 4) break;
-      }
-    }
-    return top;
-  }
-
-  function refineAround(imageData, width, height, bgImg, seed, prior, fineRatios) {
-    let refinedX = seed.x;
-    let refinedY = seed.y;
-    let refinedSize = seed.size;
-    let refinedScore = -1;
-
-    const maxAllowed = Math.min(width, height) - 8;
-    const fineSizes = [...new Set(
-      fineRatios.map((r) => Math.max(16, Math.min(maxAllowed, Math.round(seed.size * r))))
-    )];
-
-    for (const testSize of fineSizes) {
-      for (let dy = -16; dy <= 16; dy += 4) {
-        for (let dx = -16; dx <= 16; dx += 4) {
-          const testX = Math.max(0, Math.min(width - testSize, seed.x + dx));
-          const testY = Math.max(0, Math.min(height - testSize, seed.y + dy));
-          const { score } = evaluateCandidateMatch(imageData, width, height, bgImg, { x: testX, y: testY, size: testSize });
-          const weightedScore = score * prior;
-
-          if (weightedScore > refinedScore) {
-            refinedScore = weightedScore;
-            refinedX = testX;
-            refinedY = testY;
-            refinedSize = testSize;
-          }
-        }
-      }
-    }
-
-    // 1px precision pass around best 4px candidate
-    const baseX = refinedX;
-    const baseY = refinedY;
-    for (let dy = -3; dy <= 3; dy++) {
-      for (let dx = -3; dx <= 3; dx++) {
-        const testX = Math.max(0, Math.min(width - refinedSize, baseX + dx));
-        const testY = Math.max(0, Math.min(height - refinedSize, baseY + dy));
-        const { score } = evaluateCandidateMatch(imageData, width, height, bgImg, { x: testX, y: testY, size: refinedSize });
-        const weightedScore = score * prior;
-        if (weightedScore > refinedScore) {
-          refinedScore = weightedScore;
-          refinedX = testX;
-          refinedY = testY;
-        }
-      }
-    }
-
-    return { x: refinedX, y: refinedY, size: refinedSize, score: refinedScore };
-  }
-
   function searchAndRefineLayouts(imageData, width, height, bgImg, layoutFamilies, scalePyramid, baseBox, fineRatios, minMatchScore) {
     let bestMatch = null;
     let bestScore = -1;
@@ -434,35 +350,45 @@
       }
     }
 
-    let bestRefined = null;
-    let chosenLayout = bestMatch?.layout || layoutFamilies[0];
     if (bestMatch && bestMatch.score > 0.05) {
-      bestRefined = refineAround(imageData, width, height, bgImg, bestMatch, chosenLayout.prior || 1.0, fineRatios);
-    }
+      let refinedX = bestMatch.x;
+      let refinedY = bestMatch.y;
+      let refinedSize = bestMatch.size;
+      let refinedScore = bestMatch.score;
 
-    // If anchor match is weak (< 0.55), scan the whole bottom-right corner region to avoid edge false positives
-    if (!bestRefined || bestRefined.score < 0.55) {
-      const peaks = searchCornerGrid(imageData, width, height, bgImg, baseBox.size, scalePyramid);
-      for (const peak of peaks) {
-        const candidate = refineAround(imageData, width, height, bgImg, peak, 1.0, fineRatios);
-        if (!bestRefined || candidate.score > bestRefined.score) {
-          bestRefined = candidate;
-          chosenLayout = layoutFamilies[0];
+      const maxAllowed = Math.min(width, height) - 8;
+      const fineSizes = [...new Set(
+        fineRatios.map((r) => Math.max(16, Math.min(maxAllowed, Math.round(bestMatch.size * r))))
+      )];
+
+      for (const testSize of fineSizes) {
+        for (let dy = -16; dy <= 16; dy += 4) {
+          for (let dx = -16; dx <= 16; dx += 4) {
+            const testX = Math.max(0, Math.min(width - testSize, bestMatch.x + dx));
+            const testY = Math.max(0, Math.min(height - testSize, bestMatch.y + dy));
+            const { score } = evaluateCandidateMatch(imageData, width, height, bgImg, { x: testX, y: testY, size: testSize });
+            const weightedScore = score * (bestMatch.layout.prior || 1.0);
+
+            if (weightedScore > refinedScore) {
+              refinedScore = weightedScore;
+              refinedX = testX;
+              refinedY = testY;
+              refinedSize = testSize;
+            }
+          }
         }
       }
-    }
 
-    if (bestRefined && bestRefined.score > 0.05) {
-      const calculatedScale = Math.round((bestRefined.size / baseBox.size) * 100) / 100;
+      const calculatedScale = Math.round((refinedSize / baseBox.size) * 100) / 100;
       return {
-        matchFound: bestRefined.score >= minMatchScore,
-        score: Math.min(1.0, bestRefined.score),
-        presetKey: chosenLayout.presetKey,
-        name: `${chosenLayout.name} (${bestRefined.size}px)`,
-        offsetX: bestRefined.x - baseBox.x,
-        offsetY: bestRefined.y - baseBox.y,
+        matchFound: refinedScore >= minMatchScore,
+        score: Math.min(1.0, refinedScore),
+        presetKey: bestMatch.layout.presetKey,
+        name: `${bestMatch.layout.name} (${refinedSize}px)`,
+        offsetX: refinedX - baseBox.x,
+        offsetY: refinedY - baseBox.y,
         sizeScale: Math.max(0.5, Math.min(2.5, calculatedScale)),
-        gain: chosenLayout.gain || 0.6,
+        gain: bestMatch.layout.gain || 0.6,
       };
     }
 
