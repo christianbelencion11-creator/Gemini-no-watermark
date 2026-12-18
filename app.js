@@ -20,7 +20,6 @@
 
   // DOM Elements
   const fileBanner = document.getElementById('file-protocol-banner');
-  const importErrorBanner = document.getElementById('import-error-banner');
   const dropzone = document.getElementById('dropzone');
   const fileInput = document.getElementById('file-input');
   const folderInput = document.getElementById('folder-input');
@@ -36,10 +35,7 @@
   const btnAddMore = document.getElementById('btn-add-more');
   const btnAddFolder = document.getElementById('btn-add-folder');
   const btnCleanAll = document.getElementById('btn-clean-all');
-  const btnDownloadSelected = document.getElementById('btn-download-selected');
-  const btnRemoveSelected = document.getElementById('btn-remove-selected');
-  const chkSelectAll = document.getElementById('chk-select-all');
-  const selCount = document.getElementById('sel-count');
+  const btnDownloadZip = document.getElementById('btn-download-zip');
   const btnOpenFolder = document.getElementById('btn-open-folder');
   const btnClearAll = document.getElementById('btn-clear-all');
 
@@ -94,8 +90,6 @@
 
   async function detectServerCapabilities() {
     if (window.location.protocol === 'file:') return;
-    const host = window.location.hostname;
-    if (host !== '127.0.0.1' && host !== 'localhost') return;
     try {
       const res = await fetch('/api/info');
       if (res.ok) {
@@ -382,7 +376,7 @@
 
   function isSupportedMedia(file) {
     if (file.type.startsWith('image/') || file.type.startsWith('video/')) return true;
-    return /\.(png|jpe?g|jfif|webp|bmp|avif|gif|mp4|mov|webm|mkv)$/i.test(file.name);
+    return /\.(png|jpe?g|webp|bmp|mp4|mov|webm|mkv)$/i.test(file.name);
   }
 
   function inferKind(file) {
@@ -390,37 +384,14 @@
     return 'image';
   }
 
-  function showImportNotice(msg) {
-    if (!importErrorBanner) return;
-    if (!msg) {
-      importErrorBanner.classList.add('hidden');
-      importErrorBanner.textContent = '';
-      return;
-    }
-    importErrorBanner.textContent = msg;
-    importErrorBanner.classList.remove('hidden');
-  }
-
   // ── Queue & Ingestion ──
   async function ingestFiles(fileList) {
-    showImportNotice('');
-    const allFiles = [...fileList];
-    const valid = allFiles.filter(
+    const valid = [...fileList].filter(
       (f) => isSupportedMedia(f) && !/ no watermark\.[^.]+$/i.test(f.name)
     );
-    if (!valid.length) {
-      if (allFiles.length) {
-        showImportNotice('Unsupported file or already cleaned ("no watermark"). Supported: PNG, JPG, WebP, MP4, MOV, WebM.');
-      }
-      return;
-    }
+    if (!valid.length) return;
 
-    try {
-      await ensureEngines();
-    } catch (err) {
-      showImportNotice(`Failed to initialize cleaner engine: ${err?.message || err}`);
-      return;
-    }
+    await ensureEngines();
 
     const newItems = valid.map((file) => {
       const kind = inferKind(file);
@@ -429,7 +400,6 @@
         file,
         kind,
         status: 'ready',
-        selected: true,
         progress: 0,
         frame: null,
         originalBitmap: null,
@@ -512,7 +482,7 @@
     const doneItems = items.filter((i) => i.status === 'done');
     const workingCount = items.filter((i) => i.status === 'working').length;
     if (isBatchRunning || workingCount > 0) {
-      queueSummary.textContent = `${doneItems.length}/${items.length} done · ${workingCount} running`;
+      queueSummary.textContent = `Sabayan cleaning: ${doneItems.length}/${items.length} done (${workingCount} running)`;
       batchProgressBox.classList.remove('hidden');
       const totalProg = items.reduce(
         (acc, it) => acc + (it.status === 'done' ? 1 : it.status === 'working' ? it.progress : 0),
@@ -523,29 +493,16 @@
       batchProgressBox.classList.add('hidden');
       queueSummary.textContent = doneItems.length
         ? `${doneItems.length}/${items.length} cleaned`
-        : 'Ready to clean';
+        : 'Auto-detected & ready';
     }
 
-    const selected = items.filter((i) => i.selected);
-    const selDone = selected.filter((i) => i.status === 'done' && i.result);
-    selCount.textContent = String(selected.length);
-    chkSelectAll.checked = selected.length === items.length;
-    chkSelectAll.indeterminate = selected.length > 0 && selected.length < items.length;
-    btnDownloadSelected.disabled = selDone.length < 1;
-    btnDownloadSelected.textContent = selDone.length ? `Download selected (${selDone.length})` : 'Download selected';
-    if (!isBatchRunning) {
-      const toClean = selected.filter((i) => i.status !== 'done' && i.frame).length;
-      btnCleanAll.disabled = toClean < 1;
-      btnCleanAll.textContent = toClean ? `Clean selected (${toClean})` : 'Clean selected';
-    }
-    btnRemoveSelected.disabled = selected.length < 1;
+    btnDownloadZip.classList.toggle('hidden', doneItems.length < 1);
 
     queueList.innerHTML = '';
     for (const item of items) {
       const card = document.createElement('div');
-      card.className = `queue-item ${item.id === activeId ? 'active' : ''} ${item.selected ? 'selected' : ''}`;
-      card.onclick = (ev) => {
-        if (ev.target.closest('.queue-check, .queue-dl')) return;
+      card.className = `queue-item ${item.id === activeId ? 'active' : ''}`;
+      card.onclick = () => {
         activeId = item.id;
         renderQueue();
         renderWorkspace();
@@ -562,27 +519,16 @@
 
       const dimsText = item.frame ? `${item.frame.width}×${item.frame.height}` : item.kind.toUpperCase();
 
-      const safeName = item.file.name.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
       card.innerHTML = `
-        <input type="checkbox" class="queue-check" ${item.selected ? 'checked' : ''} aria-label="Select ${safeName}" />
-        <div class="queue-item-body">
-          <div class="queue-item-top">
-            <span class="queue-item-name" title="${safeName}">${safeName}</span>
-            <span class="status-pill ${item.status}">${pillText}</span>
-          </div>
-          <div class="queue-item-status">
-            <span>${item.kind === 'video' ? 'Video' : 'Image'} · ${dimsText}</span>
-            ${item.result ? `<button type="button" class="queue-dl">Download</button>` : ''}
-          </div>
-          ${item.status === 'working' ? `<div class="mini-track"><div style="width:${Math.round(item.progress * 100)}%"></div></div>` : ''}
+        <div class="queue-item-top">
+          <span class="queue-item-name" title="${item.file.name}">${item.file.name}</span>
+          <span class="status-pill ${item.status}">${pillText}</span>
+        </div>
+        <div class="queue-item-status">
+          <span>${item.kind === 'video' ? 'VIDEO' : 'IMAGE'} &bull; ${dimsText}</span>
+          ${item.savedToFolder ? '<span style="color:#34d399;">In Folder</span>' : item.result ? '<span style="color:#34d399;">Ready</span>' : ''}
         </div>
       `;
-      card.querySelector('.queue-check').onchange = (ev) => {
-        item.selected = ev.target.checked;
-        renderQueue();
-      };
-      const dl = card.querySelector('.queue-dl');
-      if (dl) dl.onclick = () => triggerDownload(item.result.url, item.result.filename);
       queueList.appendChild(card);
     }
   }
@@ -783,7 +729,7 @@
           </div>
         </div>
         <div class="result-actions">
-          <a href="${item.result.url}" download="${item.result.filename}" class="btn btn-success">Download again</a>
+          <a href="${item.result.url}" download="${item.result.filename}" class="btn btn-primary">Download ${item.result.filename}</a>
           ${folderNote}
         </div>
       `;
@@ -800,7 +746,7 @@
           </div>
         </div>
         <div class="result-actions">
-          <a href="${item.result.url}" download="${item.result.filename}" class="btn btn-success">Download again</a>
+          <a href="${item.result.url}" download="${item.result.filename}" class="btn btn-primary">Download ${item.result.filename}</a>
           ${folderNote}
         </div>
       `;
@@ -906,26 +852,33 @@
     }
   }
 
-  // Download each selected cleaned file individually (no ZIP)
-  async function downloadSelected() {
-    const done = items.filter((it) => it.selected && it.status === 'done' && it.result?.url);
-    if (!done.length) return;
-    btnDownloadSelected.disabled = true;
-    for (const it of done) {
-      triggerDownload(it.result.url, it.result.filename);
-      await new Promise((r) => setTimeout(r, 350));
+  async function downloadBatchAsZip() {
+    const done = items.filter((it) => it.status === 'done' && it.result?.blob);
+    if (!done.length || !window.GeminiZip) return;
+
+    btnDownloadZip.disabled = true;
+    btnDownloadZip.textContent = 'Building ZIP...';
+    try {
+      const entries = [];
+      for (const it of done) {
+        const buf = await it.result.blob.arrayBuffer();
+        entries.push({
+          path: `no watermark/${it.result.filename}`,
+          bytes: new Uint8Array(buf),
+        });
+      }
+      const zipBlob = window.GeminiZip.buildZipBlob(entries);
+      const url = URL.createObjectURL(zipBlob);
+      triggerDownload(url, 'no watermark.zip');
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } finally {
+      btnDownloadZip.disabled = false;
+      btnDownloadZip.textContent = 'Download ZIP';
     }
-    renderQueue();
   }
 
   // ── Event Bindings ──
   dropzone.addEventListener('click', () => fileInput.click());
-  dropzone.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      fileInput.click();
-    }
-  });
   btnAddMore.addEventListener('click', () => fileInput.click());
   btnAddFolder.addEventListener('click', () => folderInput.click());
 
@@ -935,21 +888,6 @@
   });
   dropzone.addEventListener('dragleave', () => dropzone.classList.remove('drag-over'));
   dropzone.addEventListener('drop', async (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    dropzone.classList.remove('drag-over');
-    const files = await collectDroppedFiles(e.dataTransfer);
-    if (files.length) ingestFiles(files);
-  });
-
-  // Allow dropping files anywhere on the page
-  document.addEventListener('dragover', (e) => {
-    if (e.dataTransfer?.types?.includes('Files')) {
-      e.preventDefault();
-    }
-  });
-  document.addEventListener('drop', async (e) => {
-    if (!e.dataTransfer?.files?.length && !e.dataTransfer?.items?.length) return;
     e.preventDefault();
     dropzone.classList.remove('drag-over');
     const files = await collectDroppedFiles(e.dataTransfer);
@@ -1082,12 +1020,15 @@
   });
 
   btnCleanAll.addEventListener('click', async () => {
-    const pending = items.filter((it) => it.selected && it.status !== 'done' && it.frame);
-    if (!pending.length) return;
+    const pending = items.filter((it) => it.status !== 'done' && it.frame);
+    if (!pending.length) {
+      await downloadBatchAsZip();
+      return;
+    }
 
     isBatchRunning = true;
     btnCleanAll.disabled = true;
-    btnCleanAll.textContent = 'Cleaning...';
+    btnCleanAll.textContent = 'Cleaning Sabay-Sabay...';
     renderQueue();
 
     try {
@@ -1097,41 +1038,27 @@
       // Run images and videos concurrently in parallel pools!
       await Promise.all([
         runPool(pendingImages, IMAGE_CONCURRENCY, (it) =>
-          cleanSingleItem(it, { autoDownload: true, saveFolder: serverCanSave })
+          cleanSingleItem(it, { autoDownload: false, saveFolder: serverCanSave })
         ),
         runPool(pendingVideos, VIDEO_CONCURRENCY, (it) =>
-          cleanSingleItem(it, { autoDownload: true, saveFolder: serverCanSave })
+          cleanSingleItem(it, { autoDownload: false, saveFolder: serverCanSave })
         ),
       ]);
 
+      // If not connected to local server folder, automatically bundle into no watermark.zip
+      if (!serverCanSave) {
+        await downloadBatchAsZip();
+      }
     } finally {
       isBatchRunning = false;
+      btnCleanAll.disabled = false;
+      btnCleanAll.textContent = 'Clean All (Sabay-Sabay)';
       renderQueue();
       renderWorkspace();
     }
   });
 
-  btnDownloadSelected.addEventListener('click', downloadSelected);
-
-  chkSelectAll.addEventListener('change', () => {
-    for (const it of items) it.selected = chkSelectAll.checked;
-    renderQueue();
-  });
-
-  btnRemoveSelected.addEventListener('click', () => {
-    const keep = [];
-    for (const it of items) {
-      if (it.selected && it.status !== 'working') {
-        if (it.originalBitmap) it.originalBitmap.close();
-        if (it.result?.url) URL.revokeObjectURL(it.result.url);
-        if (it.result?.originalUrl) URL.revokeObjectURL(it.result.originalUrl);
-      } else keep.push(it);
-    }
-    items = keep;
-    if (!items.some((it) => it.id === activeId)) activeId = items[0]?.id ?? null;
-    renderQueue();
-    renderWorkspace();
-  });
+  btnDownloadZip.addEventListener('click', downloadBatchAsZip);
 
   btnOpenFolder.addEventListener('click', async () => {
     try {
